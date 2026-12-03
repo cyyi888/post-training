@@ -132,6 +132,7 @@ class SFTStageTrainer(BaseTrainer):
         )
         train_out = trainer.train(resume_from_checkpoint=ctx.resume_from)
         metrics = dict(train_out.metrics) if train_out and train_out.metrics else {}
+        metrics["train/steps"] = float(getattr(getattr(trainer, "state", None), "global_step", 0))
         metrics.update(param_metrics)
         metrics["sft/finetune_lora"] = param_metrics["model/lora"]
         if eval_ds is not None and tcfg.get("eval_strategy", "no") != "no":

@@ -133,15 +133,11 @@ def test_ppo_stage_trainer_smoke_gpu(tmpdir):
     )
 
     trainer = PPOStageTrainer()
-    try:
-        result = trainer.run_algorithm(ctx)
-    except Exception as exc:
-        msg = str(exc).lower()
-        if "ppo" in msg or "trl" in msg or "unexpected" in msg or "missing" in msg:
-            pytest.skip(f"TRL PPO 接口与当前版本不兼容: {exc}")
-        raise
+    result = trainer.run_algorithm(ctx)
 
     assert result is not None
     assert result.extra.get("impl") == "trl"
+    assert result.metrics["train/steps"] > 0
+    assert (out_dir / "ppo_value_model.pt").is_file()
     assert next(model.parameters()).device.type == "cuda"
     torch.cuda.synchronize()

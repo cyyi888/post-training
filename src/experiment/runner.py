@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from omegaconf import OmegaConf
+
 from src.experiment.planner import ExperimentPlanner, _exp_section
 from src.experiment.types import PlannedRun, RunRecord, RunStatus
 
@@ -307,8 +309,15 @@ class ExperimentRunner:
     def _subprocess_train(self, run: PlannedRun) -> TrainResultBox:
         """生产路径：调用现有 ``scripts/train.py``。"""
         script = _repo_root() / "scripts" / "train.py"
-        cmd = [self.python, str(script), *run.hydra_overrides]
-        # 追加算法/数据等来自父配置的关键 override（若 planner 未展开）
+        # 完整配置包含父级算法、数据和工程参数，避免子进程退回 base 默认值。
+        run_dir = Path(run.run_dir).resolve()
+        run_dir.mkdir(parents=True, exist_ok=True)
+        config_path = run_dir / "train_config.yaml"
+        OmegaConf.save(self.planner.config_for_run(run), config_path, resolve=True)
+        cmd = [
+            self.python, str(script), "--config-path", str(run_dir),
+            "--config-name", config_path.stem,
+        ]
         log_path = Path(run.run_dir) / "train.log"
         logger.info("Launch train: %s", " ".join(cmd))
         env = os.environ.copy()
@@ -346,7 +355,7 @@ class ExperimentRunner:
             f"eval={task}" if task in ("gsm8k", "humaneval", "default") else "eval=default",
             f"eval.task={task}",
             f"eval.checkpoint={checkpoint}",
-            f"eval.report_name=eval_report.json",
+            "eval.report_name=eval_report.json",
             f"output_dir={run.run_dir}/outputs",
         ]
         cmd = [self.python, str(script), *overrides]

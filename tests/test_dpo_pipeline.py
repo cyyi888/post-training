@@ -106,7 +106,7 @@ def test_dpo_pipeline_config_to_loss_and_beta():
             "margin": 1.0,
             "dynamic_beta": {
                 "init_beta": 0.1,
-                "target_kl": 4.0,
+                "target_abs_logprob_gap": 4.0,
                 "adjust_rate": 0.1,
                 "min_beta": 0.01,
                 "max_beta": 1.0,
@@ -120,12 +120,12 @@ def test_dpo_pipeline_config_to_loss_and_beta():
 
     dyn = OmegaConf.create(
         {
-            "loss_type": "ipo",
+            "loss_type": "hinge",
             "beta_mode": "dynamic",
             "margin": 0.5,
             "dynamic_beta": {
                 "init_beta": 0.15,
-                "target_kl": 2.0,
+                "target_abs_logprob_gap": 2.0,
                 "adjust_rate": 0.2,
                 "min_beta": 0.05,
                 "max_beta": 0.8,
@@ -133,21 +133,21 @@ def test_dpo_pipeline_config_to_loss_and_beta():
         }
     )
     cfg_dyn = _build_loss_cfg(dyn)
-    assert cfg_dyn.loss_type == "ipo"
+    assert cfg_dyn.loss_type == "hinge"
     ctl = _build_beta_controller(cfg_dyn)
     assert ctl is not None
     assert abs(ctl.beta - 0.15) < 1e-9
 
 
 def test_dpo_pipeline_loss_on_gpu_with_dynamic_beta():
-    """GPU 上算 DPO loss，再按验证 KL 更新动态 β。"""
+    """GPU 上算 DPO loss，再按验证集绝对 log-prob 差更新动态 β。"""
     tcfg = OmegaConf.create(
         {
             "loss_type": "dpo",
             "beta_mode": "dynamic",
             "dynamic_beta": {
                 "init_beta": 0.1,
-                "target_kl": 1.0,
+                "target_abs_logprob_gap": 1.0,
                 "adjust_rate": 0.1,
                 "min_beta": 0.01,
                 "max_beta": 1.0,
@@ -166,9 +166,9 @@ def test_dpo_pipeline_loss_on_gpu_with_dynamic_beta():
     )
     assert loss1.device.type == "cuda"
     assert torch.isfinite(loss1)
-    assert "mean_kl" in m1
+    assert "mean_abs_logprob_gap" in m1
 
-    new_beta = ctl.step(current_kl=10.0)
+    new_beta = ctl.step(current_abs_logprob_gap=10.0)
     assert new_beta > 0.1
     loss2, m2 = compute_preference_loss("dpo", pc, pr, rc, rr, beta=new_beta)
     assert loss2.device.type == "cuda"
@@ -176,11 +176,11 @@ def test_dpo_pipeline_loss_on_gpu_with_dynamic_beta():
     assert abs(m2["beta"] - new_beta) < 1e-9
 
 
-def test_dpo_pipeline_ipo_on_gpu():
-    """IPO 合页在 GPU 上：未达 margin 时 loss≈1。"""
+def test_dpo_pipeline_hinge_on_gpu():
+    """Hinge 合页在 GPU 上：未达 margin 时 loss≈1。"""
     tcfg = OmegaConf.create(
         {
-            "loss_type": "ipo",
+            "loss_type": "hinge",
             "beta_mode": "fixed",
             "fixed_beta": 0.2,
             "margin": 1.0,
@@ -254,7 +254,7 @@ def test_dpo_pipeline_end_to_end_gpu_chain(tmpdir):
             "margin": 1.0,
             "dynamic_beta": {
                 "init_beta": 0.1,
-                "target_kl": 4.0,
+                "target_abs_logprob_gap": 4.0,
                 "adjust_rate": 0.1,
                 "min_beta": 0.01,
                 "max_beta": 1.0,
@@ -272,7 +272,7 @@ def test_dpo_pipeline_end_to_end_gpu_chain(tmpdir):
     )
     assert loss.device.type == "cuda"
     assert torch.isfinite(loss)
-    ctl.step(metrics["mean_kl"] * 20.0)
+    ctl.step(metrics["mean_abs_logprob_gap"] * 20.0)
     assert ctl.steps == 1
 
 
@@ -359,27 +359,17 @@ def test_dpo_pipeline_trl_train_smoke_gpu(tmpdir):
         "args": args,
         "train_dataset": train_ds,
         "processing_class": tokenizer,
-        "tokenizer": tokenizer,
         "custom_loss_type": "dpo",
         "beta_mode": "fixed",
         "margin": 1.0,
         "beta_controller": None,
     }
-    import inspect
-
-    params = inspect.signature(CustomCls.__init__).parameters
-    if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        trainer_kwargs = {k: v for k, v in trainer_kwargs.items() if k in params}
-    trainer_kwargs["custom_loss_type"] = "dpo"
-    trainer_kwargs["beta_mode"] = "fixed"
-    trainer_kwargs["margin"] = 1.0
-    trainer_kwargs["beta_controller"] = None
-
     trainer = CustomCls(**trainer_kwargs)
     assert next(trainer.model.parameters()).device.type == "cuda"
 
     result = trainer.train()
     assert result is not None
     metrics = getattr(result, "metrics", None) or {}
-    assert "train_runtime" in metrics or "train_loss" in metrics or len(metrics) >= 0
+    assert "train_loss" in metrics
+    assert torch.isfinite(torch.tensor(metrics["train_loss"]))
     torch.cuda.synchronize()

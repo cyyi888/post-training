@@ -75,6 +75,7 @@ def test_grad_clip_norm_and_value():
     loss = model(torch.ones(2, 4)).sum()
     loss.backward()
     raw = GradClipper(GradClipConfig(strategy="none")).clip(model)
+    assert raw > 0.05
 
     # 重新反传
     model.zero_grad()

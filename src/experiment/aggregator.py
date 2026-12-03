@@ -247,7 +247,6 @@ class ResultAggregator:
             if key.startswith("training.") and key not in (
                 "training.loss_type",
                 "training.beta_mode",
-                "training.penalty.enabled",
             ):
                 return key, val
         return None, None

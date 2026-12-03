@@ -1,4 +1,4 @@
-"""【设备：CPU】DPO / IPO 损失与动态 β 公式单测。
+"""【设备：CPU】DPO / Hinge 损失与动态 β 公式单测。
 
 原因：只验证偏好损失、合页与动态 β 的数值行为，小张量即可，不加载基座、无需 CUDA。
 端到端 TRL 短训见 ``tests/test_dpo_pipeline.py``（GPU）。
@@ -13,7 +13,7 @@ from src.algorithms.dpo_losses import (
     DPOLossConfig,
     compute_preference_loss,
     dpo_loss,
-    ipo_loss,
+    hinge_loss,
 )
 from src.algorithms.dynamic_beta import DynamicBetaController
 
@@ -41,71 +41,88 @@ def test_dpo_loss_positive_and_decreases_with_margin():
     assert torch.isfinite(loss_large)
     assert float(loss_small) > 0.0
     assert float(loss_large) < float(loss_small)
-    assert "mean_kl" in metrics and "logps_diff" in metrics
+    assert "mean_abs_logprob_gap" in metrics and "logps_diff" in metrics
 
 
-def test_ipo_hinge_zero_when_margin_satisfied():
+def test_hinge_zero_when_margin_satisfied():
     # 构造 delta 很大，使 beta*delta >> margin → hinge = 0
     pc = torch.tensor([10.0, 10.0])
     pr = torch.tensor([-10.0, -10.0])
     rc = torch.zeros(2)
     rr = torch.zeros(2)
-    loss, metrics = ipo_loss(pc, pr, rc, rr, beta=0.1, margin=1.0)
+    loss, metrics = hinge_loss(pc, pr, rc, rr, beta=0.1, margin=1.0)
     assert float(loss.item()) == 0.0
     assert metrics["loss"] == 0.0
 
 
-def test_ipo_hinge_positive_when_below_margin():
+def test_hinge_positive_when_below_margin():
     pc = torch.tensor([0.0, 0.0])
     pr = torch.tensor([0.0, 0.0])
     rc = torch.zeros(2)
     rr = torch.zeros(2)
-    loss, _ = ipo_loss(pc, pr, rc, rr, beta=0.1, margin=1.0)
+    loss, _ = hinge_loss(pc, pr, rc, rr, beta=0.1, margin=1.0)
     # max(0, 1 - 0) = 1
     assert abs(float(loss.item()) - 1.0) < 1e-5
 
 
 def test_dynamic_beta_adjustments_and_clip():
     ctl = DynamicBetaController(
-        init_beta=0.1, target_kl=4.0, adjust_rate=0.1, min_beta=0.01, max_beta=1.0
+        init_beta=0.1, target_abs_logprob_gap=4.0, adjust_rate=0.1, min_beta=0.01, max_beta=1.0
     )
-    # KL 过高 → beta 增大
+    # 绝对 log-prob 差过高 → beta 增大
     b1 = ctl.step(10.0)
     assert b1 > 0.1
 
-    ctl2 = DynamicBetaController(init_beta=0.1, target_kl=4.0, adjust_rate=0.1)
-    # KL 过低 → beta 减小
+    ctl2 = DynamicBetaController(init_beta=0.1, target_abs_logprob_gap=4.0, adjust_rate=0.1)
+    # 绝对 log-prob 差过低 → beta 减小
     b2 = ctl2.step(1.0)
     assert b2 < 0.1
 
-    ctl3 = DynamicBetaController(init_beta=0.2, target_kl=4.0, adjust_rate=0.1)
+    ctl3 = DynamicBetaController(init_beta=0.2, target_abs_logprob_gap=4.0, adjust_rate=0.1)
     # 落在 [0.9, 1.1] * target → 不变
     b3 = ctl3.step(4.0)
     assert abs(b3 - 0.2) < 1e-9
 
     # 上限裁剪
     ctl4 = DynamicBetaController(
-        init_beta=0.95, target_kl=1.0, adjust_rate=0.5, min_beta=0.01, max_beta=1.0
+        init_beta=0.95, target_abs_logprob_gap=1.0, adjust_rate=0.5, min_beta=0.01, max_beta=1.0
     )
     b4 = ctl4.step(100.0)
     assert b4 <= 1.0
 
     # 下限裁剪
     ctl5 = DynamicBetaController(
-        init_beta=0.02, target_kl=10.0, adjust_rate=0.5, min_beta=0.01, max_beta=1.0
+        init_beta=0.02, target_abs_logprob_gap=10.0, adjust_rate=0.5, min_beta=0.01, max_beta=1.0
     )
     b5 = ctl5.step(0.01)
     assert b5 >= 0.01
 
 
 def test_dynamic_beta_state_roundtrip():
-    ctl = DynamicBetaController(init_beta=0.2, target_kl=3.0)
+    ctl = DynamicBetaController(init_beta=0.2, target_abs_logprob_gap=3.0)
     ctl.step(9.0)
     state = ctl.state_dict()
     restored = DynamicBetaController()
     restored.load_state_dict(state)
     assert abs(restored.beta - ctl.beta) < 1e-9
-    assert restored.steps == ctl.steps
+    assert restored.state_dict() == state
+
+
+@pytest.mark.parametrize("invalid", [{}, {"unexpected_target": 3.0}])
+def test_dynamic_beta_rejects_invalid_state_without_changing_controller(invalid):
+    ctl = DynamicBetaController()
+    state = ctl.state_dict()
+    with pytest.raises(TypeError):
+        ctl.load_state_dict(invalid)
+    assert ctl.state_dict() == state
+
+
+def test_dpo_absolute_gap_is_named_and_computed_explicitly():
+    pc, pr = torch.tensor([2.0, -2.0]), torch.tensor([4.0, 0.0])
+    zeros = torch.zeros(2)
+    _, metrics = dpo_loss(pc, pr, zeros, zeros, beta=0.1)
+    assert metrics["mean_abs_logprob_gap"] == 2.0
+    assert set(metrics) == {"mean_abs_logprob_gap", "logps_diff", "beta", "rewards/margins", "loss"}
 
 
 def test_numerical_stability_extreme_gaps():
@@ -114,9 +131,9 @@ def test_numerical_stability_extreme_gaps():
     rc = torch.zeros(2)
     rr = torch.zeros(2)
     loss_dpo, m1 = dpo_loss(pc, pr, rc, rr, beta=0.1)
-    loss_ipo, m2 = ipo_loss(pc, pr, rc, rr, beta=0.1, margin=1.0)
+    loss_hinge, m2 = hinge_loss(pc, pr, rc, rr, beta=0.1, margin=1.0)
     assert torch.isfinite(loss_dpo) and not torch.isnan(loss_dpo)
-    assert torch.isfinite(loss_ipo) and not torch.isnan(loss_ipo)
+    assert torch.isfinite(loss_hinge) and not torch.isnan(loss_hinge)
     assert all(torch.isfinite(torch.tensor(v)) for v in m1.values() if isinstance(v, float))
     assert all(torch.isfinite(torch.tensor(v)) for v in m2.values() if isinstance(v, float))
 
@@ -128,12 +145,12 @@ def test_preference_loss_dispatch():
     )
     loss_direct, _ = dpo_loss(pc, pr, rc, rr, beta=0.2)
     assert abs(float(loss_dpo) - float(loss_direct)) < 1e-6
-    assert "mean_kl" in metrics
+    assert "mean_abs_logprob_gap" in metrics
 
-    loss_ipo, _ = compute_preference_loss(
-        "ipo", pc, pr, rc, rr, beta=0.1, margin=0.5
+    loss_hinge, _ = compute_preference_loss(
+        "hinge", pc, pr, rc, rr, beta=0.1, margin=0.5
     )
-    assert torch.isfinite(loss_ipo)
+    assert torch.isfinite(loss_hinge)
 
     with pytest.raises(ValueError, match="未知 loss_type"):
         compute_preference_loss("unknown", pc, pr, rc, rr, beta=0.1)
@@ -164,8 +181,7 @@ def test_training_cfg_beta_api_unified():
         {
             "beta_mode": "fixed",
             "fixed_beta": 0.3,
-            "dynamic_beta": {"init_beta": 0.1, "target_kl": 4.0},
-            "beta": 0.99,  # 旧字段：应被忽略
+            "dynamic_beta": {"init_beta": 0.1, "target_abs_logprob_gap": 4.0},
         }
     )
     assert _resolve_beta_mode(tcfg) == "fixed"
@@ -173,5 +189,8 @@ def test_training_cfg_beta_api_unified():
     cfg = _build_loss_cfg(tcfg)
     assert abs(cfg.beta - 0.3) < 1e-9
 
-    with pytest.raises(ValueError, match="嵌套表"):
+    with pytest.raises(TypeError, match="嵌套表"):
         _build_loss_cfg(OmegaConf.create({"beta_mode": "dynamic", "dynamic_beta": True}))
+
+    with pytest.raises(ValueError, match="未知字段"):
+        _build_loss_cfg(OmegaConf.create({"dynamic_beta": {"unexpected_target": 3.0}}))

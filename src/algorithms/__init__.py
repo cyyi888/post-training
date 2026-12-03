@@ -1,4 +1,4 @@
-"""Custom post-training algorithms: DPO/IPO loss, native GRPO, reward engine.
+"""Custom post-training algorithms: DPO/Hinge loss, native GRPO, reward engine.
 
 子模块按需导入，避免 ``import src.algorithms.reward_functions`` 时连带加载 torch。
 """
@@ -7,7 +7,7 @@ __all__ = [
     "DPOLossConfig",
     "compute_preference_loss",
     "dpo_loss",
-    "ipo_loss",
+    "hinge_loss",
     "DynamicBetaController",
     "compute_grpo_loss",
     "RewardEngine",
@@ -23,7 +23,7 @@ _DPO_LOSS_EXPORTS = {
     "DPOLossConfig",
     "compute_preference_loss",
     "dpo_loss",
-    "ipo_loss",
+    "hinge_loss",
 }
 
 

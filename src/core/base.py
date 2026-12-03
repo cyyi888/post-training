@@ -100,6 +100,9 @@ class BaseTrainer(ABC):
             )
             result = self.run_algorithm(ctx)
             if self.is_main_process:
+                from src.utils.artifacts import save_training_summary
+
+                save_training_summary(self.name, ctx, result)
                 self.track_metrics(
                     {f"final/{k}": v for k, v in result.metrics.items()},
                     step_kind="final",

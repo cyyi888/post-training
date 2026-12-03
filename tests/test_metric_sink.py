@@ -46,9 +46,9 @@ def test_metric_sink_disabled_backend_still_records_history():
     sink = MetricSink(
         enabled=False, is_main_process=True, algorithm="dpo", record_history=True
     )
-    sink.log({"train/mean_kl": 0.5}, step=1, step_kind=STEP_OPTIMIZER)
+    sink.log({"train/mean_abs_logprob_gap": 0.5}, step=1, step_kind=STEP_OPTIMIZER)
     assert len(sink.history) == 1
-    assert sink.history[0]["metrics"]["train/mean_kl"] == 0.5
+    assert sink.history[0]["metrics"]["train/mean_abs_logprob_gap"] == 0.5
 
 
 def test_map_hf_trainer_logs_public_keys():
@@ -64,14 +64,14 @@ def test_filter_scalar_metrics():
     assert out == {"a": 1, "c": "x"}
 
 
-def test_catalog_separates_dpo_kl_and_grpo_kl():
-    assert "train/mean_kl" in METRIC_CATALOG
+def test_catalog_separates_dpo_logprob_gap_and_grpo_kl():
+    assert "train/mean_abs_logprob_gap" in METRIC_CATALOG
     assert "train/kl" in METRIC_CATALOG
-    assert "dpo" in METRIC_CATALOG["train/mean_kl"]["algorithms"]
+    assert "dpo" in METRIC_CATALOG["train/mean_abs_logprob_gap"]["algorithms"]
     assert "grpo" in METRIC_CATALOG["train/kl"]["algorithms"]
-    assert "grpo" not in METRIC_CATALOG["train/mean_kl"]["algorithms"]
+    assert "grpo" not in METRIC_CATALOG["train/mean_abs_logprob_gap"]["algorithms"]
     dpo_keys = catalog_keys_for("dpo")
-    assert "train/mean_kl" in dpo_keys
+    assert "train/mean_abs_logprob_gap" in dpo_keys
     assert "train/kl" not in dpo_keys
 
 

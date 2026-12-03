@@ -279,6 +279,10 @@ def test_pipeline_rejects_and_drops_group():
     assert batch.metrics["reject_rate"] == 1.0
     assert batch.metrics["group_resample_attempts"] >= 1.0
     assert batch.metrics["resample_attempts"] >= 2.0
+    assert batch.metrics["generated_completions"] == 6  # 2 原始 + 2 整组重采 + 2 补采
+    assert batch.metrics["accepted_completions"] == 0
+    assert batch.metrics["num_train_samples"] == 0
+    assert batch.metrics["perf/gen_tokens"] == 18  # 所有尝试的真实内容 token，不含 EOS/pad
 
 
 def test_pipeline_group_resample_when_below_half():

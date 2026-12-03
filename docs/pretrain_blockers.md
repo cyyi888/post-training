@@ -1,6 +1,6 @@
 # 训练前阻断项排查
 
-对照当前仓库代码与配置的结论（本地审查，**未**在 GPU 上实测）。
+更新：2026-12-03。本次本地 CPU 审查未重跑 GPU；`outputs/gpu_bootstrap_report.txt` 已记录 2026-10-31 SFT/DPO/GRPO 短训、SFT/GRPO 评测通过。以下仍列专项限制，不能将历史短训扩大为全功能验收。
 
 | 级别 | 含义 |
 |------|------|
@@ -55,10 +55,15 @@
 
 | 项 | 级别 | 说明 |
 |----|------|------|
-| 声明版本 | **BLOCKER**（已修） | 必须 `trl>=0.15,<1` + `transformers>=4.51,<5`。trl **1.x** 移除 `get_batch_loss_metrics`/`concatenated_forward`，自研 DPO 必崩 |
+| 声明版本 | NOTE（已修） | 固定 `trl==0.19.1` + `transformers>=4.51,<5`；不要升级 TRL 破坏 DPO/PPO API |
 | SFT | NOTE | `trl.SFTTrainer` + 自研 sampler/grad_clip |
 | DPO | NOTE | CustomDPOTrainer 依赖上述 0.x 钩子；勿升 trl 1.x |
-| PPO | **BLOCKER（对照路径）** | 声明栈 `PPOTrainer` 无 classic `step()`；默认 `online_loop` 启动即失败 → **改用 GRPO** |
+| PPO | RISK（待 GPU 复验） | 已接 TRL 原生 `train()`，包含规则奖励模块与独立 Qwen 价值头，不再依赖 classic `step()`；CPU 兼容测试覆盖实际 TRL 循环 |
+| PPO 数据量 | **BLOCKER**（不满足时） | 样本数至少为 `per_device_train_batch_size × gradient_accumulation_steps × world_size`，否则显式报错，避免 TRL drop_last 空循环 |
+| 合页损失 | NOTE | 使用 `loss_type=hinge`；损失只接受 dpo / hinge，公式未改 |
+| GRPO 步数 | NOTE（已修） | 显式 max_steps 优先于 epochs；调度与最终摘要使用真实更新预算，含空采样/溢出保护 |
+| GRPO 多轮 / 多卡 / Full reference | RISK（范围限制） | v0.1 仅 num_iterations=1、单进程 LoRA；尚未实现的分支显式报错 |
+| DPO 指标 | NOTE（已修） | 绝对序列 log-prob 差命名为 mean_abs_logprob_gap；动态 β 目标为 target_abs_logprob_gap，只接受当前配置与状态格式，旧状态须离线转换 |
 | PEFT resume | NOTE | `adapter_config.json` → `PeftModel.from_pretrained`；跨阶段 `init_from` 只加载权重 |
 
 ---
@@ -78,7 +83,7 @@
 
 | 项 | 级别 | 说明 |
 |----|------|------|
-| HumanEval / `code` 奖励 | **安全 BLOCKER（裸机）** | `subprocess`+timeout+临时目录；**非**容器/seccomp。未隔离 GPU 宿主 **禁止**跑 HE/code |
+| HumanEval / `code` 奖励 | 默认禁止执行 | `subprocess`+timeout+临时目录不是强隔离；外部沙箱内显式 allow_code_execution=true 才开放，默认入口与底层均拒绝 |
 | 建议 | — | Smoke **只用 GSM8K**；HumanEval 仅隔离环境、短 timeout（默认 3s） |
 | 敏感词清洗 | NOTE | 默认 `filter_sensitive=false` |
 

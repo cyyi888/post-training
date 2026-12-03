@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import random
 from collections import defaultdict
-from typing import Any
 
 from src.data.schema import Sample
 

@@ -54,7 +54,6 @@ def main() -> None:
                 "baseline_overrides": {
                     "training.loss_type": "dpo",
                     "training.beta_mode": "fixed",
-                    "training.penalty.enabled": False,
                 },
             },
         }

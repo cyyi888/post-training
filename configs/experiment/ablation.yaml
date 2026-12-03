@@ -2,6 +2,7 @@
 defaults:
   - /base
   - override /training: dpo
+  - override /data: dpo_demo
   - override /wandb: disabled
   - _self_
 
@@ -33,4 +34,3 @@ experiment:
   baseline_overrides:
     training.loss_type: dpo
     training.beta_mode: fixed
-    training.penalty.enabled: false

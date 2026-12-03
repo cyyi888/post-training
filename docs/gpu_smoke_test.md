@@ -3,6 +3,10 @@
 本清单按**本仓库现有 Hydra 配置**编写，用于服务器首次上机短跑验证。  
 基座固定：`Qwen/Qwen2.5-0.5B-Instruct`（默认 `model=qwen2.5-0.5b` LoRA）。
 
+2026-11-26 更新：2026-10-31 的 `outputs/gpu_bootstrap_report.txt` 已记录 SFT/DPO/GRPO 短训、SFT/GRPO 评测与两个 dry-run 通过。下表是可重复执行的清单；新训练循环与 PPO 路径尚待本轮 GPU 验证。
+
+服务器时间有限时优先执行 `python scripts/acceptance.py --execute`，集中完成本轮短验收，并将 `reports/acceptance/<run_id>/` 的轻量 JSON 同步 GitHub。默认去掉 `--execute` 只查看计划。权重继续留在服务器，详见 `training_readiness.md`。
+
 **一键脚本（推荐）**：SSH 进 GPU 机后在仓库根目录执行
 
 ```bash
@@ -27,8 +31,8 @@ Pipeline / 消融仅做 dry-run 或极短步数冒烟。
 |---|--------|-------------|------|
 | 0.1 | Python ≥3.10、CUDA 可用 | `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"` → `True` | |
 | 0.2 | 依赖已装 | `pip install -e ".[dev]"` | |
-| 0.3 | TRL / PEFT 可导入且 **trl 为 0.x** | `python -c "import trl, peft, transformers; print(trl.__version__, peft.__version__, transformers.__version__); assert trl.__version__.startswith('0.')"` | |
-| 0.4 | PPO | 声明栈下默认 **SKIP**（无 classic `step()`）；整段用 GRPO，勿因 PPO 失败阻断 Smoke | |
+| 0.3 | TRL / PEFT 可导入且 **trl 为 0.19.1** | `python -c "import trl, peft, transformers; print(trl.__version__, peft.__version__, transformers.__version__); assert trl.__version__ == '0.19.1'"` | |
+| 0.4 | PPO | 原生 train() 路径已修复；按第 4 节单独补测，未纳入旧报告 | |
 | 0.5 | HF 镜像 | 默认 `HF_ENDPOINT=https://hf-mirror.com`（`configs/base.yaml`）；需能拉到模型与数据集 | |
 | 0.6 | 磁盘 | `outputs/` 可写；预留 ≥10GB | |
 | 0.7 | W&B（可选） | `.env` 中 `WANDB_API_KEY`；无网用 `wandb=offline` | |
@@ -68,7 +72,7 @@ export WANDB_DISABLED=true   # 若本轮不测 W&B
 |---|------|------|----------|------|
 | 2.1 | 冷启动短训 | `python scripts/train.py training=dpo data=dpo_demo engineering.init_from_checkpoint=sft training.max_steps=4` | 退出码 0；日志含 init_from；`outputs/checkpoints/dpo/` | |
 | 2.2 | （可选）固定 β | `python scripts/train.py training=dpo data=dpo_demo training.beta_mode=fixed training.fixed_beta=0.1 engineering.init_from_checkpoint=sft training.max_steps=4` | 退出码 0 | |
-| 2.3 | （可选）W&B | 同上加 `wandb=online` | 见 `train/loss`、`train/mean_kl`、`train/beta`（动态 β 时） | |
+| 2.3 | （可选）W&B | 同上加 `wandb=online` | 见 `train/loss`、`train/mean_abs_logprob_gap`、`train/beta`（动态 β 时） | |
 
 **注意**：默认 `beta_mode=dynamic`。数据必须是偏好对 `dpo_demo`。
 
@@ -88,13 +92,14 @@ export WANDB_DISABLED=true   # 若本轮不测 W&B
 
 ---
 
-## 4. PPO（对照；当前声明栈下整段 SKIP）
+## 4. PPO（新增原生 train 路径，待 GPU 验证）
 
 | # | 步骤 | 命令 | 成功判据 | 结果 |
 |---|------|------|----------|------|
-| 4.1 | 跳过 | — | 标 `SKIP`；主路径已用 GRPO | |
+| 4.1 | 短训 | `python scripts/train.py training=ppo data=gsm8k training.max_steps=2` | 退出码 0；train/steps=2；actor 权重和 ppo_value_model.pt 存在 | |
+| 4.2 | 评测 | `python scripts/eval.py eval=gsm8k data=gsm8k eval.checkpoint=ppo` | 现有评测入口可加载 actor；生成有效报告 | |
 
-**说明**：`trl>=0.15,<1` 的 `PPOTrainer` 无 classic `step()`，默认 `online_loop` 会明确失败。不要为 Smoke 降级 trl（会破坏 DPO）。
+**说明**：固定 TRL 0.19.1，使用原生 `train()`；价值模型为独立复制的当前 Qwen decoder（冻结）和可训练标量头。`num_mini_batches=1` / `num_ppo_epochs=1` 时，每个 rollout batch 对应一次优化器更新。原生循环会占用额外 critic 显存；本轮 GPU 实测后再标 PASS。
 
 ---
 
@@ -148,7 +153,9 @@ python scripts/train.py training=grpo data=gsm8k \
   engineering.init_from_checkpoint=dpo training.max_steps=2
 python scripts/eval.py eval=gsm8k data=gsm8k eval.checkpoint=grpo
 
-# 4) PPO → SKIP（声明栈无 step()）
+# 4) PPO（新路径补测）
+python scripts/train.py training=ppo data=gsm8k training.max_steps=2
+python scripts/eval.py eval=gsm8k data=gsm8k eval.checkpoint=ppo
 
 # 5) Pipeline
 python scripts/pipeline.py

@@ -1,3 +1,9 @@
+记录口径更新（2026-12-03）：实验在外部服务器完成，大数据与 checkpoint 保留在服务器，本地通过 GitHub 同步代码与轻量结果。以下历史数值保留不变。
+
+- DPO 表格、正文与训练代码统一使用 `mean_abs_logprob_gap`，表示偏好对上的平均绝对序列 log-prob 差，不代表 KL 散度；本次仅修正名称与说明。
+- 以下 GRPO 的 `max_steps` 与 `rollouts_est` 是当时的配置值和估算。现已修复 max_steps 优先于 epochs；历史实际步数应对照服务器日志，不据本地新代码改写历史结论。
+- 新训练直接保存 `train/steps` 和 `samples/*` 累计计数；`samples/generated_completions` 包含整组重采与槽位补采，不再由 steps×gen×accum 推算。
+
 第一轮：
 冒烟测试：SFT 短训 + GSM8K 评测，accuracy 0.44（50 条）
 GRPO 短训 + 评测，accuracy 0.48
@@ -39,7 +45,7 @@ SFT→DPO 消融完整矩阵（β × n_pref，3×3）
 对照：基线 GSM 0.46 / HE 0.274；SFT n64_r16 GSM 0.50 / HE 0.305
 详细 JSON：outputs/dpo_ablation/<组名>/summary.json ；汇总 outputs/dpo_ablation/matrix_summary.json
 
-| 组别 | n_pref | β | train_loss | mean_kl | rewards/margins | GSM8K acc (Δbase/Δsft) | format | HE pass@1 (Δbase/Δsft) |
+| 组别 | n_pref | β | train_loss | mean_abs_logprob_gap | rewards/margins | GSM8K acc (Δbase/Δsft) | format | HE pass@1 (Δbase/Δsft) |
 |------|--------|---|------------|---------|-----------------|------------------------|--------|------------------------|
 | n64_b0p1 | 64 | 0.1 | 0.554 | 2.688 | 0.452 | 0.38 (-0.08/-0.12) | 0.88 | 0.287 (+0.013/-0.018) |
 | n64_b0p5 | 64 | 0.5 | 0.449 | 2.336 | 1.899 | 0.36 (-0.10/-0.14) | 0.80 | 0.287 (+0.013/-0.018) |
@@ -54,9 +60,9 @@ SFT→DPO 消融完整矩阵（β × n_pref，3×3）
 完整矩阵简要结论：
 - 最佳 GSM8K：n64_b1p0（acc 0.44，相对基线 -0.02，相对 SFT -0.06）。
 - 最佳 HumanEval：n256_b1p0（pass@1 0.299，相对基线 +0.025，相对 SFT -0.006）。
-- 最大 rewards/margins：n512_b1p0（3.729）；mean_kl 在低 β + 大数据量时显著升高（如 n512_b0p1≈22.0）。
+- 最大 rewards/margins：n512_b1p0（3.729）；mean_abs_logprob_gap 在低 β + 大数据量时显著升高（如 n512_b0p1≈22.0）。
 - 相对纯 SFT（GSM 0.50 / HE 0.305），本轮 DPO 后 GSM8K 普遍回落；HE 多数接近或略低于 SFT，仅少数 β/数据量组合略高于基线。
-- β 与 n_pref 交互明显：同 n 下更大 β 往往抬高 rewards/margins、压制 mean_kl；同 β 下增大 n_pref 不一定提升下游 acc。
+- β 与 n_pref 交互明显：同 n 下更大 β 往往抬高 rewards/margins、压制 mean_abs_logprob_gap；同 β 下增大 n_pref 不一定提升下游 acc。
 
 SFT→GRPO 消融完整矩阵（奖励函数 × max_steps）
 设定：init=gsm8k_n64_r16，LoRA r=16，data.max_train_samples=64；OOM 降配 num_generations=2、max_completion_length=384、gradient_checkpointing
@@ -104,7 +110,7 @@ P0-2 解释 SFT「n≥256 掉点」反常
 P1-3 DPO 换 on-policy 偏好数据
 - 假设：dpo_demo 与 GSM8K 域不匹配，导致 9 组 DPO 全线低于 SFT。
 - 做法：用 sft_n64_r16 在 GSM8K 训练集采样（temp=0.8, n=8），同题「答对 vs 答错」构造 chosen/rejected，约 500 对。
-- 训练：fixed_beta=1.0（上轮 KL 最稳档）、lr=5e-5、2 epochs，输出 outputs/dpo_ablation/onpolicy_*。
+- 训练：fixed_beta=1.0（上轮同数据量下 mean_abs_logprob_gap 较低的档位）、lr=5e-5、2 epochs，输出 outputs/dpo_ablation/onpolicy_*。
 - 顺带核对 reference model 是否用 SFT init（src/trainers/dpo_trainer.py）。
 - 预计 3h。产出：验证「DPO 增益受数据域制约」。
 

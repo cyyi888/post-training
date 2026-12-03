@@ -9,7 +9,6 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 
-from src.algorithms.grpo_utils import group_relative_advantages
 
 
 def compute_grpo_loss(
@@ -83,15 +82,6 @@ def compute_grpo_loss(
         "advantages/mean": float(advantages.detach().mean().item()),
     }
     return loss, metrics
-
-
-def advantages_from_rewards(
-    rewards: torch.Tensor,
-    num_generations: int,
-    eps: float = 1e-8,
-) -> torch.Tensor:
-    """由扁平奖励 (B*G,) 计算组内相对优势。"""
-    return group_relative_advantages(rewards, num_generations=num_generations, eps=eps)
 
 
 def sequence_logprobs_from_logits(

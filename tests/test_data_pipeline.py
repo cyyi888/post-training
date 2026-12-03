@@ -98,7 +98,7 @@ def test_version_hash_stable():
 
 
 def test_projectors():
-    datasets = pytest.importorskip("datasets")
+    pytest.importorskip("datasets")
     from src.data.projectors import project_dpo, project_grpo, project_sft
 
     sft_s = [Sample(prompt="q", chosen="a", system="sys")]

@@ -151,6 +151,16 @@ class ExperimentPlanner:
         logger.info("Planner: experiment=%s runs=%s", self.name, len(runs))
         return runs
 
+    def config_for_run(self, run: PlannedRun):
+        """生成快照与训练子进程共用的完整配置。"""
+        resolved = dict(OmegaConf.to_container(self.cfg, resolve=True))
+        resolved.pop("experiment", None)
+        merged = OmegaConf.create(resolved)
+        for key, value in run.overrides.items():
+            OmegaConf.update(merged, key, value, merge=True)
+        merged.output_dir = str(Path(run.run_dir) / "outputs")
+        return merged
+
     def write_snapshots(self, runs: list[PlannedRun] | None = None) -> Path:
         """写入 plan.json、experiment_meta.json 与各 run 的 config_snapshot.json。"""
         from datetime import datetime, timezone
@@ -207,9 +217,7 @@ class ExperimentPlanner:
         for run in planned:
             rdir = Path(run.run_dir)
             rdir.mkdir(parents=True, exist_ok=True)
-            merged = OmegaConf.create(base)
-            for key, value in run.overrides.items():
-                OmegaConf.update(merged, key, value, merge=True)
+            merged = self.config_for_run(run)
             snap = rdir / "config_snapshot.json"
             snap.write_text(
                 json.dumps(OmegaConf.to_container(merged, resolve=True), indent=2, ensure_ascii=False),

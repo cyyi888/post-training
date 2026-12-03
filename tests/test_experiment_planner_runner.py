@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
 from src.experiment.planner import ExperimentPlanner, stable_run_id
@@ -64,6 +66,41 @@ def test_stable_run_id_deterministic():
     a = stable_run_id("exp", "v", 12, {"training.fixed_beta": 0.1, "seed": 12})
     b = stable_run_id("exp", "v", 12, {"seed": 12, "training.fixed_beta": 0.1})
     assert a == b
+
+
+def test_production_train_uses_the_complete_planned_config(tmp_path, monkeypatch):
+    config_dir = str(Path(__file__).resolve().parents[1] / "configs")
+    with initialize_config_dir(config_dir=config_dir, version_base=None):
+        cfg = compose(config_name="experiment/ablation", overrides=[f"output_dir={tmp_path.as_posix()}"])
+    cfg.engineering.gradient_accumulation_steps = 2
+    cfg.training.max_steps = 7
+    planner = ExperimentPlanner(cfg)
+    runs = planner.plan()
+    assert len(runs) == 9
+    run = runs[0]
+    planner.write_snapshots(runs)
+    snapshot = json.loads((Path(run.run_dir) / "config_snapshot.json").read_text(encoding="utf-8"))
+
+    def fake_subprocess(cmd, **kwargs):
+        child_config_dir = cmd[cmd.index("--config-path") + 1]
+        child_config_name = cmd[cmd.index("--config-name") + 1]
+        with initialize_config_dir(config_dir=child_config_dir, version_base=None):
+            child_cfg = compose(config_name=child_config_name)
+        assert OmegaConf.to_container(child_cfg, resolve=True) == snapshot
+        assert child_cfg.training.algorithm == "dpo"
+        assert child_cfg.data.name == "dpo_demo"
+        assert child_cfg.training.fixed_beta == run.overrides["training.fixed_beta"]
+        assert child_cfg.training.max_steps == 7
+        assert child_cfg.engineering.gradient_accumulation_steps == 2
+        checkpoint = Path(child_cfg.output_dir) / "checkpoints" / "dpo"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "adapter_config.json").write_text("{}", encoding="utf-8")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("src.experiment.runner.subprocess.run", fake_subprocess)
+    result = ExperimentRunner(cfg)._subprocess_train(run)
+    assert result.exit_code == 0
+    assert result.checkpoint == str(Path(run.run_dir) / "outputs" / "checkpoints" / "dpo")
 
 
 def test_dry_run_does_not_call_train(tmp_path: Path):

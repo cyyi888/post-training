@@ -17,8 +17,12 @@ class HumanEvalEvaluator(BaseEvaluator):
     """对投影后的 HumanEval 样本生成代码并用官方测例判分。"""
 
     def evaluate(self, dataset: Any) -> dict[str, float]:
-        self.model.eval()
         ecfg = eval_section(self.cfg)
+        from src.utils.code_execution import require_code_execution
+
+        allow_execution = ecfg.get("allow_code_execution", False)
+        require_code_execution(allow_execution)
+        self.model.eval()
         max_new_tokens = int(ecfg.get("max_new_tokens", 512))
         n_sample = max(int(ecfg.get("num_samples", 1)), 1)
         k = max(int(ecfg.get("k", min(n_sample, 1))), 1)
@@ -60,6 +64,7 @@ class HumanEvalEvaluator(BaseEvaluator):
                     str(test),
                     str(entry),
                     timeout=timeout,
+                    allow_code_execution=allow_execution,
                 )
                 total_gens += 1
                 if ok:

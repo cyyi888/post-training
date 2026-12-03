@@ -238,7 +238,7 @@ import src.trainers.ppo_trainer  # noqa: F401
 for a in ("sft", "dpo", "grpo", "ppo"):
     assert get_trainer(a).name == a
 print("trainers ok:", "sft dpo grpo ppo")
-print("NOTE: PPO online_loop 在声明栈下 SKIP（无 classic step()）")
+print("NOTE: PPO 使用 TRL 0.19.1 原生 train()；本脚本不含 PPO smoke，请按 docs/gpu_smoke_test.md 单独补测")
 PY
 
   run_python preflight <<'PY'
@@ -315,9 +315,13 @@ step_cpu_tests() {
     return 0
   fi
 
-  run_cmd cpu_tests python -m pytest \
+  run_cmd cpu_tests env CUDA_VISIBLE_DEVICES="" python -m pytest \
     tests/test_dpo_losses.py \
     tests/test_grpo_loss.py \
+    tests/test_grpo_engine.py \
+    tests/test_ppo_compat.py \
+    tests/test_code_execution_guard.py \
+    tests/test_acceptance.py \
     tests/test_rewards.py \
     tests/test_evaluators.py \
     tests/test_rollout.py \

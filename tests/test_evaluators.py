@@ -131,6 +131,7 @@ def test_humaneval_evaluator_pass_rate(monkeypatch):
             "num_samples": 1,
             "k": 1,
             "timeout": 2.0,
+            "allow_code_execution": True,
             "temperature": 0.0,
         }
     )
@@ -170,6 +171,7 @@ def test_humaneval_pass_at_k_with_multi_sample(monkeypatch):
             "num_samples": 2,
             "k": 2,
             "timeout": 2.0,
+            "allow_code_execution": True,
             "temperature": 0.2,
         }
     }

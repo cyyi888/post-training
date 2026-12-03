@@ -233,7 +233,8 @@ def test_evaluate_end_to_end_mocked(tmp_path: Path):
 def test_evaluate_selects_humaneval_task(tmp_path: Path):
     ckpt = _make_full_ckpt(tmp_path / "full")
     cfg = _cfg(
-        eval={"task": "human_eval", "checkpoint": str(ckpt), "save_report": False},
+        eval={"task": "human_eval", "checkpoint": str(ckpt), "save_report": False,
+              "allow_code_execution": True},
         data=SimpleNamespace(name="humaneval"),
     )
 

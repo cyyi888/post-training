@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from src.core.base import BaseTrainer, TrainResult
-from src.core.registry import ALGORITHM_REGISTRY
 
 
 def test_resolve_splits_from_dict():

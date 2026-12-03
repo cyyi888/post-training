@@ -13,24 +13,17 @@ max_length: 1024
 max_prompt_length: 512
 max_steps: null
 
-# 自研损失：dpo | ipo
+# 自研损失：dpo | hinge
 loss_type: dpo
-# IPO 合页 margin
+# Hinge 合页 margin
 margin: 1.0
 
-# β 口径：beta_mode + fixed_beta + dynamic_beta{...}（勿再用顶层 beta / bool dynamic_beta）
+# β：beta_mode + fixed_beta + dynamic_beta{...}
 beta_mode: dynamic  # fixed | dynamic
 fixed_beta: 0.1
 dynamic_beta:
   init_beta: 0.1
-  target_kl: 4.0
+  target_abs_logprob_gap: 4.0
   adjust_rate: 0.1
   min_beta: 0.01
   max_beta: 1.0
-
-label_smoothing: 0.0
-reference_free: false
-penalty:
-  enabled: false
-  type: none
-  weight: 0.0

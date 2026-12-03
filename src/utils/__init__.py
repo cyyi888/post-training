@@ -7,7 +7,6 @@ __all__ = [
     "load_dotenv",
     "same_seeds",
     "generate_response",
-    "test_model_with_questions",
     "setup_logging",
     "get_logger",
     "prepare_runtime",
@@ -26,13 +25,10 @@ def __getattr__(name: str):
         from .seed import same_seeds
 
         return same_seeds
-    if name in ("generate_response", "test_model_with_questions"):
-        from .generation import generate_response, test_model_with_questions
+    if name == "generate_response":
+        from .generation import generate_response
 
-        return {
-            "generate_response": generate_response,
-            "test_model_with_questions": test_model_with_questions,
-        }[name]
+        return generate_response
     if name in ("prepare_runtime", "teardown_runtime"):
         from .runtime import prepare_runtime, teardown_runtime
 

@@ -10,7 +10,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from src.algorithms.grpo_loss import advantages_from_rewards, compute_grpo_loss
+from src.algorithms.grpo_loss import compute_grpo_loss
 from src.algorithms.grpo_utils import group_relative_advantages
 
 
@@ -19,7 +19,7 @@ def _pack(n: int = 4, t: int = 3):
     old = torch.zeros(n, t)
     mask = torch.ones(n, t)
     rewards = torch.tensor([1.0, 0.0, 1.0, 0.0])
-    adv = advantages_from_rewards(rewards, num_generations=2)
+    adv = group_relative_advantages(rewards, num_generations=2)
     return policy, old, mask, adv
 
 

@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 from src.evaluators.checkpoint import (
-    CheckpointError,
     load_checkpoint_for_eval,
     resolve_checkpoint,
 )
@@ -60,6 +59,11 @@ def evaluate(
 
     真实权重正确性标记为 ``GPU_PENDING``；本地可用注入 Mock 做 CPU 单测。
     """
+    task = resolve_eval_task(config)
+    if task == "humaneval":
+        from src.utils.code_execution import require_code_execution
+
+        require_code_execution(eval_section(config).get("allow_code_execution", False))
     ckpt_path = resolve_checkpoint(config, checkpoint)
     model, tokenizer, kind = load_checkpoint_for_eval(
         config,
@@ -68,7 +72,6 @@ def evaluate(
         load_adapter_fn=load_adapter_fn,
     )
 
-    task = resolve_eval_task(config)
     eval_ds = dataset
     if eval_ds is None:
         builder = build_dataset_fn or _default_build_dataset

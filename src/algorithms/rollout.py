@@ -521,7 +521,11 @@ class GRPORolloutPipeline:
             plen = int(prompt_lens[i].item())
             prompt_ids_unpadded.append(enc["input_ids"][i, -plen:].detach())
 
-        new_tokens = int(generated.shape[0] * max(generated.shape[1] - prompt_width, 0))
+        completions = generated[:, prompt_width:]
+        content_mask = completions != tokenizer.pad_token_id
+        if tokenizer.eos_token_id is not None:
+            content_mask &= completions != tokenizer.eos_token_id
+        new_tokens = int(content_mask.sum().item())
         return {
             "generated": generated,
             "prompt_width": prompt_width,
@@ -837,6 +841,12 @@ class GRPORolloutPipeline:
         reject_count = reject_stats.get("reject_count", 0.0)
 
         metrics: dict[str, float] = {
+            "generated_completions": float(
+                reject_stats.get("total_slots", 0)
+                + reject_stats.get("resample_attempts", 0)
+                + reject_stats.get("group_resample_attempts", 0) * self.config.num_generations
+            ),
+            "accepted_completions": float(len(valid)),
             "reward/mean": float(statistics.fmean(rewards)) if rewards else 0.0,
             "reward/std": float(statistics.pstdev(rewards)) if len(rewards) > 1 else 0.0,
             "reward/max": float(max(rewards)) if rewards else 0.0,

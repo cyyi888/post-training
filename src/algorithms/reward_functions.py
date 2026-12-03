@@ -164,6 +164,7 @@ def run_humaneval_tests(
     entry_point: str,
     *,
     timeout: float = 3.0,
+    allow_code_execution: bool = False,
 ) -> tuple[bool, str]:
     """
     在子进程中执行 HumanEval 风格：prompt+completion+test，再调用 check(entry_point)。
@@ -171,7 +172,8 @@ def run_humaneval_tests(
     返回 (通过?, 原因)。
     """
     return _run_humaneval_once(
-        prompt, completion, test, entry_point, timeout=timeout
+        prompt, completion, test, entry_point, timeout=timeout,
+        allow_code_execution=allow_code_execution,
     )
 
 
@@ -182,12 +184,16 @@ def _run_humaneval_once(
     entry_point: str,
     *,
     timeout: float = 3.0,
+    allow_code_execution: bool = False,
 ) -> tuple[bool, str]:
     """
     在子进程中执行 HumanEval 风格：prompt+completion+test，再调用 check(entry_point)。
 
     返回 (通过?, 原因)。
     """
+    from src.utils.code_execution import require_code_execution
+
+    require_code_execution(allow_code_execution)
     code_body = extract_python_code(completion)
     # HumanEval：prompt 已含函数头，completion 多为函数体；若 completion 已含完整 def 则直接用
     if re.search(rf"(?m)^def\s+{re.escape(entry_point)}\s*\(", code_body):
@@ -229,6 +235,7 @@ def score_code_execution(
     test: str | None = None,
     entry_point: str | None = None,
     timeout: float = 3.0,
+    allow_code_execution: bool = False,
 ) -> float:
     """
     代码奖励 ``[0, 1]``：
@@ -251,6 +258,7 @@ def score_code_execution(
         str(test),
         str(entry_point),
         timeout=timeout,
+        allow_code_execution=allow_code_execution,
     )
     if ok:
         return 1.0
@@ -359,6 +367,9 @@ def reward_code(
     需要 Rollout 传入 ``prompts`` / ``tests`` / ``entry_points``（与 completions 对齐）。
     """
     cfg = dict(code_reward or {})
+    from src.utils.code_execution import require_code_execution
+
+    require_code_execution(cfg.get("allow_code_execution", False))
     timeout = float(cfg.get("timeout", 3.0))
     scores: list[float] = []
     for i, completion in enumerate(completions):
@@ -378,6 +389,7 @@ def reward_code(
                 test=test,
                 entry_point=entry,
                 timeout=timeout,
+                allow_code_execution=cfg.get("allow_code_execution", False),
             )
         )
     return scores
@@ -406,6 +418,10 @@ class RewardEngine:
             self.weights = list(weights)
         self.length_reward = dict(length_reward or {})
         self.code_reward = dict(code_reward or {})
+        if "code" in self.names:
+            from src.utils.code_execution import require_code_execution
+
+            require_code_execution(self.code_reward.get("allow_code_execution", False))
 
     def score_detailed(
         self,

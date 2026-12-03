@@ -145,7 +145,7 @@ def test_reward_code_compile_and_pass_tests():
         prompts=[prompt],
         tests=[test],
         entry_points=["add"],
-        code_reward={"timeout": 2.0},
+        code_reward={"timeout": 2.0, "allow_code_execution": True},
     )
     assert ok == [1.0]
 
@@ -154,6 +154,7 @@ def test_reward_code_compile_and_pass_tests():
         prompts=[prompt],
         tests=[test],
         entry_points=["add"],
+        code_reward={"allow_code_execution": True},
     )
     assert bad[0] == 0.3  # 可运行但测例失败
 
@@ -162,12 +163,15 @@ def test_reward_code_compile_and_pass_tests():
         prompts=[prompt],
         tests=[test],
         entry_points=["add"],
+        code_reward={"allow_code_execution": True},
     )
     assert syn[0] == 0.0
 
 
 def test_reward_engine_with_steps_and_code_aliases():
-    engine = RewardEngine(["steps", "code"], weights=[0.5, 0.5])
+    engine = RewardEngine(
+        ["steps", "code"], weights=[0.5, 0.5], code_reward={"allow_code_execution": True}
+    )
     text = "Step 1: 1+1=2\n#### 2"
     prompt = "def add(a, b):\n"
     completion = "    return a + b\n"

@@ -12,6 +12,7 @@ clip_range: 0.2
 beta: 0.04
 num_iterations: 1
 max_steps: null
+max_empty_epochs: 3
 logging_steps: 5
 save_strategy: no
 gradient_checkpointing: false
@@ -23,6 +24,7 @@ reward:
   weights: [1.0, 0.1, 0.05]
   code_reward:
     timeout: 3.0
+    allow_code_execution: false
 rollout:
   bucket: true
   bucket_boundaries: [128, 256, 512]

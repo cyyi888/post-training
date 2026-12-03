@@ -49,26 +49,26 @@ METRIC_CATALOG: dict[str, dict[str, Any]] = {
         "definition": "本条指标对应的 step 语义：optimizer_step | rollout_step | epoch | final。",
     },
     # ----- DPO 专属 -----
-    "train/mean_kl": {
+    "train/mean_abs_logprob_gap": {
         "unit": "nat",
         "step_kind": "optimizer_step",
         "algorithms": ["dpo"],
         "definition": (
             "DPO：0.5*(|logπθ(y+)-logπref(y+)|+|logπθ(y-)-logπref(y-)|) 的 batch 均值。"
-            "不是 GRPO/PPO 的 KL，禁止与 train/kl 合并。"
+            "该绝对 log-prob 差不是 KL 散度，不能与 GRPO/PPO 的 KL 合并。"
         ),
     },
     "train/beta": {
         "unit": "1",
         "step_kind": "optimizer_step",
         "algorithms": ["dpo"],
-        "definition": "DPO/IPO 当前 β（固定或动态控制器输出）。",
+        "definition": "DPO/Hinge 当前 β（固定或动态控制器输出）。",
     },
-    "val/mean_kl": {
+    "val/mean_abs_logprob_gap": {
         "unit": "nat",
         "step_kind": "optimizer_step",
         "algorithms": ["dpo"],
-        "definition": "验证集上与 train/mean_kl 同一定义的 KL 代理。",
+        "definition": "验证集偏好对上与 train/mean_abs_logprob_gap 同一定义的绝对 log-prob 差。",
     },
     # ----- GRPO 专属 -----
     "train/kl": {
@@ -76,8 +76,8 @@ METRIC_CATALOG: dict[str, dict[str, Any]] = {
         "step_kind": "optimizer_step",
         "algorithms": ["grpo"],
         "definition": (
-            "GRPO 策略相对参考（或 disable_adapter）的序列级 KL 估计，见 grpo_loss。"
-            "与 DPO train/mean_kl 定义不同。"
+            "GRPO completion token 上的平均 k3 KL 估计，参考策略由 disable_adapter 获取。"
+            "与 DPO train/mean_abs_logprob_gap 定义不同。"
         ),
     },
     "train/reward_mean": {
@@ -106,6 +106,18 @@ METRIC_CATALOG: dict[str, dict[str, Any]] = {
         "definition": "在线循环累计奖励均值（截至当前 step）。",
     },
 }
+
+for _key, _definition in {
+    "samples/prompts": "GRPO 实际处理的 prompt 次数，包含跨 epoch 重复与被过滤的批次。",
+    "samples/generated_completions": "所有生成尝试次数，包含整组重采和槽位补采。",
+    "samples/accepted_completions": "过滤后有效 completion 数，含未达到组大小要求的有效槽位。",
+    "samples/train_completions": "组装后参与反向传播的 completion 数，AMP 溢出不等于成功更新。",
+    "samples/generated_tokens": "所有生成尝试的内容 token 总数，排除 pad/EOS。",
+    "train/amp_skipped_steps": "AMP 溢出跳过的优化器更新次数，不计入 train/steps。",
+}.items():
+    METRIC_CATALOG[_key] = {
+        "unit": "count", "step_kind": None, "algorithms": ["grpo"], "definition": _definition,
+    }
 
 
 def catalog_keys_for(algorithm: str) -> list[str]:

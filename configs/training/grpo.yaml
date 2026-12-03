@@ -10,8 +10,9 @@ temperature: 0.9
 # 自研 GRPO：clip 与参考模型 KL
 clip_range: 0.2
 beta: 0.04
-num_iterations: 1
-max_steps: null
+num_iterations: 1  # v0.1 限定单轮更新；其他值显式报错
+max_steps: null  # 正整数时优先于 epochs，循环数据直至达到真实更新预算
+max_empty_epochs: 3  # 连续空采样/溢出保护，避免无限生成
 logging_steps: 5
 save_strategy: no
 gradient_checkpointing: false
@@ -26,6 +27,7 @@ reward:
   weights: [1.0, 0.2, 0.1, 0.3]
   code_reward:
     timeout: 3.0
+    allow_code_execution: false
 # 完整 6 步 Rollout
 rollout:
   bucket: true

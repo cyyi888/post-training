@@ -33,6 +33,15 @@ def run_training(cfg: DictConfig):
         os.environ.setdefault("HF_ENDPOINT", str(cfg.hf_endpoint))
 
     algo = cfg.training.algorithm
+    reward = cfg.training.get("reward") or {}
+    if "code" in (reward.get("funcs") or []):
+        from src.utils.code_execution import require_code_execution
+
+        require_code_execution((reward.get("code_reward") or {}).get("allow_code_execution", False))
+    if algo == "grpo" and int(cfg.training.get("num_iterations", 1)) != 1:
+        raise ValueError("GRPO v0.1 仅支持 num_iterations=1")
+    if algo == "grpo" and int(os.environ.get("WORLD_SIZE", "1")) > 1:
+        raise NotImplementedError("GRPO v0.1 仅支持单进程/单卡，请直接运行 python")
     version_dir = Path(cfg.output_dir) / "data_versions" / str(cfg.data.get("name", "data"))
     # PPO 暂无专用投影时复用 grpo 字段（prompt + ground_truth）
     project_algo = "grpo" if algo == "ppo" else algo
